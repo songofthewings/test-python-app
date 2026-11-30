@@ -19,7 +19,14 @@ docs:
   confluence:
     enabled: false
 deploy:
-  provider: none
+  provider: github-actions
+  workflow: build-and-deploy.yml
+  default_env: dev
+  envs: [dev, qa]
+  inputs:
+    environment: "{env}"
+  watch:
+    timeout_min: 30
 vcs:
   base_branch: main
   commit_template: .sdlc/templates/commit.md
