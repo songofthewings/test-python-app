@@ -9,3 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo build
+  test-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "smoke test against ${{ inputs.environment }}"
