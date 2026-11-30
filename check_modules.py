@@ -10,6 +10,8 @@ import importlib.metadata
 import importlib.util
 import sys
 
+UNKNOWN_VERSION = "unknown version"
+
 
 def list_installed():
     """Return a sorted list of (name, version) for installed distributions."""
@@ -42,8 +44,18 @@ def check_modules(names):
         try:
             result[name] = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
-            result[name] = "unknown version"
+            result[name] = UNKNOWN_VERSION
     return result
+
+
+def _describe_interpreter():
+    """Return e.g. "/usr/bin/python3 (Python 3.9.6)" for the running interpreter."""
+    return "%s (Python %s)" % (sys.executable, ".".join(str(part) for part in sys.version_info[:3]))
+
+
+def _say(text):
+    """Print explanatory text to stderr."""
+    print(text, file=sys.stderr)
 
 
 def main(argv=None):
@@ -54,17 +66,24 @@ def main(argv=None):
     sys.argv[1:].
     """
     names = sys.argv[1:] if argv is None else list(argv)
+    # Descriptive text goes to stderr so the stdout lines stay stable for scripts.
     if not names:
-        for name, version in list_installed():
+        installed = list_installed()
+        _say("Installed Python distributions (%d) in %s:" % (len(installed), _describe_interpreter()))
+        for name, version in installed:
             print("%s %s" % (name, version))
         return 0
-    missing = False
-    for name, version in check_modules(names).items():
+    results = check_modules(names)  # a dict, so repeated names collapse
+    _say("Checking %d module(s) in %s. Names are import names:" % (len(results), _describe_interpreter()))
+    for name, version in results.items():
         if version is None:
-            missing = True
             print("%s: MISSING" % name)
         else:
             print("%s: installed (%s)" % (name, version))
+    missing = sum(1 for version in results.values() if version is None)
+    _say("%d installed, %d missing." % (len(results) - missing, missing))
+    if UNKNOWN_VERSION in results.values():
+        _say('"%s" means the module is importable but has no distribution of that name.' % UNKNOWN_VERSION)
     return 1 if missing else 0
 
 

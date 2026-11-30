@@ -27,6 +27,8 @@ deploy:
     environment: "{env}"
   watch:
     timeout_min: 30
+  auto_tests:
+    job_pattern: "^test"
 vcs:
   base_branch: main
   commit_template: .sdlc/templates/commit.md
