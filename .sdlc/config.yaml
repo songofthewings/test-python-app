@@ -1,0 +1,50 @@
+# SDLC framework config (schema 1). Validate with /sdlc:doctor.
+schema: 1
+host: claude
+project:
+  name: test-python-app
+  languages: [python]
+tickets:
+  trackers: [github]
+  primary: github
+  prefixes: []
+  branch_pattern: "{type}/{key}-{slug}"
+docs:
+  local:
+    root: docs
+    plans: docs/plans
+    decisions: docs/decisions
+  read: ["docs/**"]
+  write: ["docs/**"]
+  confluence:
+    enabled: false
+deploy:
+  provider: none
+vcs:
+  base_branch: main
+  commit_template: .sdlc/templates/commit.md
+  pr_template: .sdlc/templates/pr.md
+review:
+  styleguides: {}
+  adversarial_pass: true
+autotests:
+  location: none
+  read_only: true
+extensions:
+  roster: auto
+gates:
+  mode: strict
+  disabled: []
+models:
+  planner: opus
+  implementer: sonnet
+  reviewer: sonnet
+  verifier: opus
+build:
+  tool: python
+  commands:
+    build: "python3 -m compileall -q ."
+    test: "python3 -m pytest -q"
+    test_single: "python3 -m pytest -q {test}"
+    lint: null
+    coverage: "python3 -m pytest -q --cov"
