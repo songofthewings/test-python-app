@@ -1,0 +1,4 @@
+chore: add SDLC framework config and templates
+
+Adds .sdlc/config.yaml, the commit, PR, review and ticket templates,
+and the managed SDLC block in CLAUDE.md, created by /sdlc:init.

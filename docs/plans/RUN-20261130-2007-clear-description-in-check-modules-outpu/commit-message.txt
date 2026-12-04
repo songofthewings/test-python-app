@@ -1,0 +1,7 @@
+feat(check_modules): add clear description to output
+
+Print a short heading and a summary line so a reader can tell what the
+script is listing or checking, and in which interpreter. The text goes
+to stderr, so stdout lines and exit codes stay the same for scripts.
+Repeated names are counted once, and a note explains "unknown version"
+only when it occurs.

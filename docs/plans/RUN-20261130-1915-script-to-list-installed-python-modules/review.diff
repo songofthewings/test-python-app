@@ -1,0 +1,1492 @@
+diff --git a/.sdlc/config.yaml b/.sdlc/config.yaml
+new file mode 100644
+index 0000000..6ad6e07
+--- /dev/null
++++ b/.sdlc/config.yaml
+@@ -0,0 +1,50 @@
++# SDLC framework config (schema 1). Validate with /sdlc:doctor.
++schema: 1
++host: claude
++project:
++  name: test-python-app
++  languages: [python]
++tickets:
++  trackers: [github]
++  primary: github
++  prefixes: []
++  branch_pattern: "{type}/{key}-{slug}"
++docs:
++  local:
++    root: docs
++    plans: docs/plans
++    decisions: docs/decisions
++  read: ["docs/**"]
++  write: ["docs/**"]
++  confluence:
++    enabled: false
++deploy:
++  provider: none
++vcs:
++  base_branch: main
++  commit_template: .sdlc/templates/commit.md
++  pr_template: .sdlc/templates/pr.md
++review:
++  styleguides: {}
++  adversarial_pass: true
++autotests:
++  location: none
++  read_only: true
++extensions:
++  roster: auto
++gates:
++  mode: strict
++  disabled: []
++models:
++  planner: opus
++  implementer: sonnet
++  reviewer: sonnet
++  verifier: opus
++build:
++  tool: python
++  commands:
++    build: "python3 -m compileall -q ."
++    test: "python3 -m pytest -q"
++    test_single: "python3 -m pytest -q {test}"
++    lint: null
++    coverage: "python3 -m pytest -q --cov"
+diff --git a/.sdlc/templates/commit.md b/.sdlc/templates/commit.md
+new file mode 100644
+index 0000000..6d3ce2d
+--- /dev/null
++++ b/.sdlc/templates/commit.md
+@@ -0,0 +1,5 @@
++<type>(<scope>): <imperative summary, 72 characters max>
++
++<Body: what changed and why, wrapped at 72 columns. Omit if the subject says it all.>
++
++Refs: {key}
+diff --git a/.sdlc/templates/pr.md b/.sdlc/templates/pr.md
+new file mode 100644
+index 0000000..5f474c9
+--- /dev/null
++++ b/.sdlc/templates/pr.md
+@@ -0,0 +1,20 @@
++## Summary
++
++<What this change does and why, in two or three sentences.>
++
++## Ticket
++
++{key}
++
++## Changes
++
++- <Main change>
++
++## Testing
++
++- <Build and tests run, with results>
++- <Manual checks, if any>
++
++## Review notes
++
++<Risks, follow-ups, accepted review findings.>
+diff --git a/.sdlc/templates/review.md b/.sdlc/templates/review.md
+new file mode 100644
+index 0000000..ef34ee9
+--- /dev/null
++++ b/.sdlc/templates/review.md
+@@ -0,0 +1,23 @@
++# Review: {key} {slug}
++
++Scope: {scope} · Languages: {languages} · Build and lint: {tool_results}
++
++## Summary
++
++<Overall assessment in two or three sentences.>
++
++## Findings
++
++### F1 [severity: critical | major | minor | nit] <title>
++
++- Location: `path/to/file:line`
++- Lens: correctness | security | style | tests
++- Evidence: <what was observed, or the failing command output>
++- Suggested fix: <concrete change>
++- Verification: confirmed | downgraded | dropped (adversarial pass)
++- Decision: fix | accept | pr-comment | ticket | dismiss
++
++## Decisions (G2)
++
++| Finding | Decision | Ticket / note |
++|---|---|---|
+diff --git a/.sdlc/templates/ticket.md b/.sdlc/templates/ticket.md
+new file mode 100644
+index 0000000..08e9841
+--- /dev/null
++++ b/.sdlc/templates/ticket.md
+@@ -0,0 +1,21 @@
++# <Short, specific title>
++
++## Context
++
++<Where this came from: {key} / review finding Fn / run folder.>
++
++## Problem
++
++<What is wrong or missing, with evidence.>
++
++## Proposed change
++
++<Suggested approach. Optional.>
++
++## Acceptance criteria
++
++- [ ] <Observable, testable outcome>
++
++## Notes
++
++<Links, affected files, severity.>
+diff --git a/check_modules.py b/check_modules.py
+new file mode 100644
+index 0000000..585c05d
+--- /dev/null
++++ b/check_modules.py
+@@ -0,0 +1,72 @@
++#!/usr/bin/env python3
++"""Check which Python modules are installed in the running interpreter.
++
++Usage:
++  python3 check_modules.py            list every installed distribution with its version
++  python3 check_modules.py NAME ...   report whether each named module is installed;
++                                      exit code 1 if any is missing, otherwise 0
++"""
++import importlib.metadata
++import importlib.util
++import sys
++
++
++def list_installed():
++    """Return a sorted list of (name, version) for installed distributions."""
++    found = {}
++    for dist in importlib.metadata.distributions():
++        name = dist.metadata["Name"]
++        if name and name not in found:  # first match wins, like importlib.metadata.version
++            found[name] = dist.version
++    return sorted(found.items(), key=lambda item: item[0].lower())
++
++
++def _find_spec(name):
++    try:
++        return importlib.util.find_spec(name)
++    except Exception:  # a parent package of a dotted name may fail in any way on import
++        return None
++
++
++def check_modules(names):
++    """Return {name: version or "unknown version" or None}. None means not installed.
++
++    Names are import names (e.g. "yaml", not "PyYAML"). A dotted name imports its
++    parent package. "unknown version" means importable but no distribution of that name.
++    """
++    result = {}
++    for name in names:
++        if _find_spec(name) is None:
++            result[name] = None
++            continue
++        try:
++            result[name] = importlib.metadata.version(name)
++        except importlib.metadata.PackageNotFoundError:
++            result[name] = "unknown version"
++    return result
++
++
++def main(argv=None):
++    """Run the CLI and return the exit code.
++
++    With no names, print all installed distributions and return 0. With names, print
++    the status of each and return 1 if any is missing, otherwise 0. argv defaults to
++    sys.argv[1:].
++    """
++    names = sys.argv[1:] if argv is None else list(argv)
++    if not names:
++        for name, version in list_installed():
++            print("%s %s" % (name, version))
++        return 0
++    missing = False
++    for name, version in check_modules(names).items():
++        if version is None:
++            missing = True
++            print("%s: MISSING" % name)
++        else:
++            print("%s: installed (%s)" % (name, version))
++    return 1 if missing else 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/docs/.gitkeep b/docs/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+diff --git a/docs/decisions/.gitkeep b/docs/decisions/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+diff --git a/docs/plans/.gitkeep b/docs/plans/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/baseline.json b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/baseline.json
+new file mode 100644
+index 0000000..f097724
+--- /dev/null
++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/baseline.json
+@@ -0,0 +1,10 @@
++{
++  "head": "8a5691ee9a09a003c8cca6586b85fcc93f3faefa",
++  "branch": "feat/RUN-20261130-1915-script-to-list-installed-python-modules",
++  "preexisting_changes": [
++    " M .gitignore",
++    "?? .sdlc/",
++    "?? CLAUDE.md",
++    "?? docs/"
++  ]
++}
+diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/implement.md b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/implement.md
+new file mode 100644
+index 0000000..deeccf7
+--- /dev/null
++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/implement.md
+@@ -0,0 +1,12 @@
++# Implementation (size S, main session)
++
++Branch: feat/RUN-20261130-1915-script-to-list-installed-python-modules
++
++| Task | Status | Files | Notes |
++|---|---|---|---|
++| T1 | done | `check_modules.py` | `list_installed`, `check_modules`, `main`; stdlib only, Python 3.9 compatible |
++| T2 | done | `tests/test_check_modules.py` | unittest; sorted listing, found, missing, exit codes 0 and 1 |
++| T3 | pending | `.sdlc/config.yaml`, `.sdlc/templates/`, `CLAUDE.md` | handled at step 8 (commit) |
++
++Deviations from the plan: none. Pre-existing uncommitted files (baseline): `.gitignore`, `.sdlc/`, `CLAUDE.md`, `docs/`.
++Build and tests were not run here; step 6 does that.
+diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/plan.md b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/plan.md
+new file mode 100644
+index 0000000..30b778e
+--- /dev/null
++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/plan.md
+@@ -0,0 +1,53 @@
++# Plan: (no ticket) Script to list installed Python modules
++
++Status: DRAFT · Size: S · Revision: 1
++
++## Complexity assessment
++
++| Factor | Score | Note |
++|---|---|---|
++| Modules or layers touched | 0 | One new file plus one test file |
++| Schema or data change | 0 | None |
++| Public contract change | 0 | New CLI, no existing contract |
++| Security surface | 0 | Read-only inspection of the local environment |
++| Unknowns | 1 | pytest not installed, so the configured test command fails |
++| Test impact | 1 | First tests in the repo, no test setup yet |
++| Cross-repo impact | 0 | None |
++
++Result: S (total 2). Small stdlib-only script, implemented in the main session.
++
++## Approach
++
++`check_modules.py` (repo root, stdlib only, Python 3.9 compatible):
++- `list_installed()` returns a sorted list of `(name, version)` from `importlib.metadata.distributions()`.
++- `check_modules(names)` returns `{name: version_or_None}`. A module counts as installed when `importlib.util.find_spec(name)` finds it. The version is best effort via `importlib.metadata.version`, shown as "unknown version" when the import name differs from the distribution name.
++- `main(argv)` prints the report and returns the exit code (0, or 1 if any requested module is missing). `if __name__ == "__main__": sys.exit(main())`.
++
++Tests use stdlib `unittest` in `tests/test_check_modules.py`, because pytest is not installed locally. unittest tests also run under pytest, so the configured test command keeps working once pytest is installed.
++
++Rejected: parsing `pip list` output (slower, needs pip, fragile); `pkg_resources` (deprecated).
++
++Commits (step 8):
++- Commit A: SDLC setup files you named explicitly: `.sdlc/config.yaml`, `.sdlc/templates/`, the `CLAUDE.md` block. `.gitignore` and the `docs/` `.gitkeep` files go with it only if you confirm at G3.
++- Commit B: `check_modules.py` and its tests (plus the run folder only if you want it tracked).
++
++## Tasks
++
++| ID | Task | Agent | Files | Depends on | Acceptance |
++|---|---|---|---|---|---|
++| T1 | Implement listing, checking and CLI (R1-R4) | implementer | `check_modules.py` | none | `python3 check_modules.py` lists distributions with versions, sorted; named modules reported installed or missing; exit 1 if any missing, else 0; functions importable |
++| T2 | Unit tests with stdlib unittest (R2-R4) | test-writer | `tests/test_check_modules.py` | T1 | Covers: sorted listing, installed name found (e.g. `sys`, `json`), missing name reported missing, exit code 0 and 1 from `main` |
++| T3 | Commit the SDLC setup files (R5) | main session | `.sdlc/config.yaml`, `.sdlc/templates/`, `CLAUDE.md` | none | Separate commit containing only those files (plus any extras confirmed at G3) |
++
++## Risks and open questions
++
++- Import name vs distribution name differ (`yaml` vs `PyYAML`); handled by checking the import name, version best effort.
++- `python3 -m pytest -q` (configured test command) fails here because pytest is missing. Step 6 will run `python3 -m unittest discover -s tests -q` instead; the config is not changed unless you ask.
++- Q2 from requirements: whether `.gitignore` and `docs/**/.gitkeep` join the setup commit; asked at G3.
++
++## Requirement coverage
++
++R1-R4 -> T1, T2. R5 -> T3. All acceptance criteria map to T1-T3.
++
++## Revisions
++
+diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/request.md b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/request.md
+new file mode 100644
+index 0000000..6d3a639
+--- /dev/null
++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/request.md
+@@ -0,0 +1 @@
++Create a simple script that checks which python modules are installed locally. Commit .sdlc/config.yaml, .sdlc/templates/ and the CLAUDE.md block.
+diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/requirements.md b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/requirements.md
+new file mode 100644
+index 0000000..02b9491
+--- /dev/null
++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/requirements.md
+@@ -0,0 +1,36 @@
++# Requirements: (no ticket) Script to list installed Python modules
++
++Source: Free-text request: "Create a simple script that checks which python modules are installed locally. Commit .sdlc/config.yaml, .sdlc/templates/ and the CLAUDE.md block."
++
++## Problem statement
++
++The project has no code yet. The user wants a small script that reports which Python modules are installed in the local environment. Separately, the SDLC setup files created by /sdlc:init must be committed.
++
++## Functional requirements
++
++- R1: A single script `check_modules.py` at the repo root, standard library only, runnable as `python3 check_modules.py`.
++- R2: With no arguments, it prints every installed distribution with its version, sorted by name (uses `importlib.metadata`).
++- R3: With one or more module names as arguments, it reports for each whether it is installed (and its version), and exits 1 if any is missing, otherwise 0.
++- R4: The logic lives in importable functions (for unit tests); the CLI is a thin `main()` behind `if __name__ == "__main__"`.
++- R5: Commit `.sdlc/config.yaml`, `.sdlc/templates/` and the managed block in `CLAUDE.md` (the user named these explicitly). The commit must not include unrelated files.
++
++## Non-functional requirements
++
++- Works on Python 3.9+ (the local interpreter is 3.9.6), no third-party dependencies.
++
++## Out of scope
++
++- Installing or upgrading modules; checking virtual environments other than the running interpreter; packaging.
++
++## Open questions
++
++- Q1: Should the script list all modules or check named ones? Blocking: no. Assumption: both (R2 and R3).
++- Q2: The request names the config files to commit, but the commit step normally stages only the run's own files. Blocking: no. Assumption: one extra commit for the SDLC setup files (`.sdlc/`, `CLAUDE.md`; `.gitignore` and `docs/.gitkeep` files are referenced by that setup, so they are proposed at G3 for the user to confirm), separate from the script commit.
++
++## Acceptance criteria
++
++- [ ] `python3 check_modules.py` lists installed distributions with versions, sorted.
++- [ ] `python3 check_modules.py pytest nonexistent_pkg_xyz` reports installed/missing per name and exits 1 when any is missing.
++- [ ] `python3 check_modules.py <installed-only names>` exits 0.
++- [ ] Unit tests cover list, found, missing and exit-code behaviour.
++- [ ] The SDLC setup files are committed, with no unrelated files.
+diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/research.md b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/research.md
+new file mode 100644
+index 0000000..6200ffe
+--- /dev/null
++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/research.md
+@@ -0,0 +1,18 @@
++# Research
++
++## Sources consulted
++- Repo tree (`git ls-files`): only `.gitignore`, `LICENSE`, `README.md` ("Repo for my tests."). No existing code, tests or conventions.
++- Local interpreter: Python 3.9.6 (Command Line Tools), `importlib.metadata` available, 12 distributions visible.
++- Config `.sdlc/config.yaml`: Python preset; test command `python3 -m pytest -q`; docs read/write limited to `docs/**`; no Confluence, no Jira.
++
++## Findings
++- `importlib.metadata` (stdlib, 3.8+) covers listing distributions and versions on 3.9.
++- Distribution names differ from import names (e.g. `PyYAML` vs `yaml`). For R3, check via `importlib.util.find_spec` (import name) and get version via `importlib.metadata.version` as best effort.
++
++## Constraints
++- Python 3.9: no `match`, no `X | Y` type unions at runtime, no `importlib.metadata.packages_distributions` (3.10+).
++- pytest is NOT installed locally, so `python3 -m pytest -q` fails here. Tests should use stdlib `unittest` (runs under pytest too), or the user must install pytest.
++
++## Unknowns
++- Whether the user wants the config `test` command switched to `unittest` if pytest stays uninstalled. Not blocking.
++- No Confluence or Jira sources were applicable (none configured).
+diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/review-findings.json b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/review-findings.json
+new file mode 100644
+index 0000000..d3f384f
+--- /dev/null
++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/review-findings.json
+@@ -0,0 +1,112 @@
++{
++  "title": "Review: Script to list installed Python modules",
++  "scope": "working tree vs 8a5691e, 2 code files (check_modules.py, tests/test_check_modules.py)",
++  "languages": [
++    "python"
++  ],
++  "tool_results": "build pass, tests pass (attempt 2), lint not configured",
++  "summary": "Small stdlib script that works as specified. Findings are mostly about test strength and edge-case semantics of import names vs distribution names.",
++  "findings": [
++    {
++      "id": "F1",
++      "severity": "minor",
++      "title": "Version reporting and the 'unknown version' branch are untested",
++      "location": "tests/test_check_modules.py:33",
++      "lens": "tests",
++      "evidence": "test_installed_module_is_found only asserts the value is not None; the PackageNotFoundError branch (check_modules.py:37-40) and real version output are never asserted. R3 requires reporting the version.",
++      "fix": "Patch importlib.metadata.version to return a fixed value and to raise PackageNotFoundError; assert the results and that main() prints 'json: installed (<version>)'.",
++      "verification": "downgraded",
++      "decision": "fix"
++    },
++    {
++      "id": "F2",
++      "severity": "minor",
++      "title": "list_installed tests depend on the real environment",
++      "location": "tests/test_check_modules.py:22",
++      "lens": "tests",
++      "evidence": "Tests read real distributions; an empty list passes vacuously; dedup and skipping of entries with no Name (check_modules.py:15-19) are untested; main([]) output format not checked.",
++      "fix": "Patch importlib.metadata.distributions with fakes (mixed case, a duplicate, Name=None); assert the exact list and main([]) output.",
++      "verification": "downgraded",
++      "decision": "fix"
++    },
++    {
++      "id": "F3",
++      "severity": "minor",
++      "title": "Shadowed duplicate distributions overwrite the active one",
++      "location": "check_modules.py:20",
++      "lens": "correctness",
++      "evidence": "found[name]=dist.version runs unconditionally, so a later shadowed copy replaces the version of the copy Python would import; names are not normalized.",
++      "fix": "Keep the first occurrence: 'if name and name not in found'.",
++      "verification": "confirmed",
++      "decision": "fix"
++    },
++    {
++      "id": "F4",
++      "severity": "minor",
++      "title": "Named-argument check mixes import names and distribution names",
++      "location": "check_modules.py:35",
++      "lens": "correctness",
++      "evidence": "find_spec takes an import name, metadata.version a distribution name. 'pytest-cov' is reported MISSING though listed; 'yaml' shows 'unknown version'. Non-listed exceptions from a parent package import propagate as a traceback.",
++      "fix": "Document that arguments are import names; optionally fall back to a distribution lookup; catch Exception in _find_spec.",
++      "verification": "confirmed",
++      "decision": "fix"
++    },
++    {
++      "id": "F5",
++      "severity": "minor",
++      "title": "Dotted module names make find_spec import and run parent packages",
++      "location": "check_modules.py:26",
++      "lens": "security",
++      "evidence": "find_spec on a dotted name imports the parent package and runs its top-level code; sys.path[0] is the script directory.",
++      "fix": "Reject names containing '.', or document it; optionally add a test.",
++      "verification": "dropped",
++      "decision": "pending",
++      "verify_note": "Names come from the user running the script; no trust boundary."
++    },
++    {
++      "id": "F6",
++      "severity": "nit",
++      "title": "No test of the real CLI entry point or exit code",
++      "location": "tests/test_check_modules.py:14",
++      "lens": "tests",
++      "evidence": "Only main(argv) with explicit lists is called; the sys.argv branch and __main__ wiring are never run.",
++      "fix": "Add subprocess tests asserting returncode 1 for a missing name and 0 for 'json'.",
++      "verification": "downgraded",
++      "decision": "fix"
++    },
++    {
++      "id": "F7",
++      "severity": "nit",
++      "title": "Edge cases of _find_spec error handling are untested",
++      "location": "tests/test_check_modules.py:37",
++      "lens": "tests",
++      "evidence": "Inputs such as '' (ValueError) and 'no_such_pkg.sub' are not exercised.",
++      "fix": "Add cases asserting check_modules(['', 'no_such_pkg.sub']) returns None for both.",
++      "verification": "downgraded",
++      "decision": "fix",
++      "verify_note": "Handling works; coverage gap only ('' returns None, no ValueError)."
++    },
++    {
++      "id": "F8",
++      "severity": "nit",
++      "title": "Public function main() has no docstring",
++      "location": "check_modules.py:45",
++      "lens": "style",
++      "evidence": "list_installed and check_modules have docstrings; main does not, despite non-obvious behaviour (argv fallback, return value is exit code).",
++      "fix": "Add a docstring.",
++      "verification": "downgraded",
++      "decision": "fix"
++    },
++    {
++      "id": "F9",
++      "severity": "nit",
++      "title": "Exit-0 test does not check per-name output",
++      "location": "tests/test_check_modules.py:47",
++      "lens": "tests",
++      "evidence": "test_all_installed_exits_zero checks only the exit code and absence of MISSING; a main() that printed nothing would pass.",
++      "fix": "Assert 'json: installed' and 'sys: installed' appear.",
++      "verification": "confirmed",
++      "decision": "fix"
++    }
++  ]
++}
+diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/review.diff b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/review.diff
+new file mode 100644
+index 0000000..fdd9e84
+--- /dev/null
++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/review.diff
+@@ -0,0 +1,582 @@
++diff --git a/.sdlc/config.yaml b/.sdlc/config.yaml
++new file mode 100644
++index 0000000..6ad6e07
++--- /dev/null
+++++ b/.sdlc/config.yaml
++@@ -0,0 +1,50 @@
+++# SDLC framework config (schema 1). Validate with /sdlc:doctor.
+++schema: 1
+++host: claude
+++project:
+++  name: test-python-app
+++  languages: [python]
+++tickets:
+++  trackers: [github]
+++  primary: github
+++  prefixes: []
+++  branch_pattern: "{type}/{key}-{slug}"
+++docs:
+++  local:
+++    root: docs
+++    plans: docs/plans
+++    decisions: docs/decisions
+++  read: ["docs/**"]
+++  write: ["docs/**"]
+++  confluence:
+++    enabled: false
+++deploy:
+++  provider: none
+++vcs:
+++  base_branch: main
+++  commit_template: .sdlc/templates/commit.md
+++  pr_template: .sdlc/templates/pr.md
+++review:
+++  styleguides: {}
+++  adversarial_pass: true
+++autotests:
+++  location: none
+++  read_only: true
+++extensions:
+++  roster: auto
+++gates:
+++  mode: strict
+++  disabled: []
+++models:
+++  planner: opus
+++  implementer: sonnet
+++  reviewer: sonnet
+++  verifier: opus
+++build:
+++  tool: python
+++  commands:
+++    build: "python3 -m compileall -q ."
+++    test: "python3 -m pytest -q"
+++    test_single: "python3 -m pytest -q {test}"
+++    lint: null
+++    coverage: "python3 -m pytest -q --cov"
++diff --git a/.sdlc/templates/commit.md b/.sdlc/templates/commit.md
++new file mode 100644
++index 0000000..6d3ce2d
++--- /dev/null
+++++ b/.sdlc/templates/commit.md
++@@ -0,0 +1,5 @@
+++<type>(<scope>): <imperative summary, 72 characters max>
+++
+++<Body: what changed and why, wrapped at 72 columns. Omit if the subject says it all.>
+++
+++Refs: {key}
++diff --git a/.sdlc/templates/pr.md b/.sdlc/templates/pr.md
++new file mode 100644
++index 0000000..5f474c9
++--- /dev/null
+++++ b/.sdlc/templates/pr.md
++@@ -0,0 +1,20 @@
+++## Summary
+++
+++<What this change does and why, in two or three sentences.>
+++
+++## Ticket
+++
+++{key}
+++
+++## Changes
+++
+++- <Main change>
+++
+++## Testing
+++
+++- <Build and tests run, with results>
+++- <Manual checks, if any>
+++
+++## Review notes
+++
+++<Risks, follow-ups, accepted review findings.>
++diff --git a/.sdlc/templates/review.md b/.sdlc/templates/review.md
++new file mode 100644
++index 0000000..ef34ee9
++--- /dev/null
+++++ b/.sdlc/templates/review.md
++@@ -0,0 +1,23 @@
+++# Review: {key} {slug}
+++
+++Scope: {scope} · Languages: {languages} · Build and lint: {tool_results}
+++
+++## Summary
+++
+++<Overall assessment in two or three sentences.>
+++
+++## Findings
+++
+++### F1 [severity: critical | major | minor | nit] <title>
+++
+++- Location: `path/to/file:line`
+++- Lens: correctness | security | style | tests
+++- Evidence: <what was observed, or the failing command output>
+++- Suggested fix: <concrete change>
+++- Verification: confirmed | downgraded | dropped (adversarial pass)
+++- Decision: fix | accept | pr-comment | ticket | dismiss
+++
+++## Decisions (G2)
+++
+++| Finding | Decision | Ticket / note |
+++|---|---|---|
++diff --git a/.sdlc/templates/ticket.md b/.sdlc/templates/ticket.md
++new file mode 100644
++index 0000000..08e9841
++--- /dev/null
+++++ b/.sdlc/templates/ticket.md
++@@ -0,0 +1,21 @@
+++# <Short, specific title>
+++
+++## Context
+++
+++<Where this came from: {key} / review finding Fn / run folder.>
+++
+++## Problem
+++
+++<What is wrong or missing, with evidence.>
+++
+++## Proposed change
+++
+++<Suggested approach. Optional.>
+++
+++## Acceptance criteria
+++
+++- [ ] <Observable, testable outcome>
+++
+++## Notes
+++
+++<Links, affected files, severity.>
++diff --git a/check_modules.py b/check_modules.py
++new file mode 100644
++index 0000000..e37204a
++--- /dev/null
+++++ b/check_modules.py
++@@ -0,0 +1,62 @@
+++#!/usr/bin/env python3
+++"""Check which Python modules are installed in the running interpreter.
+++
+++Usage:
+++  python3 check_modules.py            list every installed distribution with its version
+++  python3 check_modules.py NAME ...   report whether each named module is installed;
+++                                      exit code 1 if any is missing, otherwise 0
+++"""
+++import importlib.metadata
+++import importlib.util
+++import sys
+++
+++
+++def list_installed():
+++    """Return a sorted list of (name, version) for installed distributions."""
+++    found = {}
+++    for dist in importlib.metadata.distributions():
+++        name = dist.metadata["Name"]
+++        if name:
+++            found[name] = dist.version
+++    return sorted(found.items(), key=lambda item: item[0].lower())
+++
+++
+++def _find_spec(name):
+++    try:
+++        return importlib.util.find_spec(name)
+++    except (ImportError, ValueError, AttributeError):
+++        return None
+++
+++
+++def check_modules(names):
+++    """Return {name: version or "unknown version" or None}. None means not installed."""
+++    result = {}
+++    for name in names:
+++        if _find_spec(name) is None:
+++            result[name] = None
+++            continue
+++        try:
+++            result[name] = importlib.metadata.version(name)
+++        except importlib.metadata.PackageNotFoundError:
+++            result[name] = "unknown version"
+++    return result
+++
+++
+++def main(argv=None):
+++    names = sys.argv[1:] if argv is None else list(argv)
+++    if not names:
+++        for name, version in list_installed():
+++            print("%s %s" % (name, version))
+++        return 0
+++    missing = False
+++    for name, version in check_modules(names).items():
+++        if version is None:
+++            missing = True
+++            print("%s: MISSING" % name)
+++        else:
+++            print("%s: installed (%s)" % (name, version))
+++    return 1 if missing else 0
+++
+++
+++if __name__ == "__main__":
+++    sys.exit(main())
++diff --git a/docs/.gitkeep b/docs/.gitkeep
++new file mode 100644
++index 0000000..e69de29
++diff --git a/docs/decisions/.gitkeep b/docs/decisions/.gitkeep
++new file mode 100644
++index 0000000..e69de29
++diff --git a/docs/plans/.gitkeep b/docs/plans/.gitkeep
++new file mode 100644
++index 0000000..e69de29
++diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/baseline.json b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/baseline.json
++new file mode 100644
++index 0000000..f097724
++--- /dev/null
+++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/baseline.json
++@@ -0,0 +1,10 @@
+++{
+++  "head": "8a5691ee9a09a003c8cca6586b85fcc93f3faefa",
+++  "branch": "feat/RUN-20261130-1915-script-to-list-installed-python-modules",
+++  "preexisting_changes": [
+++    " M .gitignore",
+++    "?? .sdlc/",
+++    "?? CLAUDE.md",
+++    "?? docs/"
+++  ]
+++}
++diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/implement.md b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/implement.md
++new file mode 100644
++index 0000000..deeccf7
++--- /dev/null
+++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/implement.md
++@@ -0,0 +1,12 @@
+++# Implementation (size S, main session)
+++
+++Branch: feat/RUN-20261130-1915-script-to-list-installed-python-modules
+++
+++| Task | Status | Files | Notes |
+++|---|---|---|---|
+++| T1 | done | `check_modules.py` | `list_installed`, `check_modules`, `main`; stdlib only, Python 3.9 compatible |
+++| T2 | done | `tests/test_check_modules.py` | unittest; sorted listing, found, missing, exit codes 0 and 1 |
+++| T3 | pending | `.sdlc/config.yaml`, `.sdlc/templates/`, `CLAUDE.md` | handled at step 8 (commit) |
+++
+++Deviations from the plan: none. Pre-existing uncommitted files (baseline): `.gitignore`, `.sdlc/`, `CLAUDE.md`, `docs/`.
+++Build and tests were not run here; step 6 does that.
++diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/plan.md b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/plan.md
++new file mode 100644
++index 0000000..30b778e
++--- /dev/null
+++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/plan.md
++@@ -0,0 +1,53 @@
+++# Plan: (no ticket) Script to list installed Python modules
+++
+++Status: DRAFT · Size: S · Revision: 1
+++
+++## Complexity assessment
+++
+++| Factor | Score | Note |
+++|---|---|---|
+++| Modules or layers touched | 0 | One new file plus one test file |
+++| Schema or data change | 0 | None |
+++| Public contract change | 0 | New CLI, no existing contract |
+++| Security surface | 0 | Read-only inspection of the local environment |
+++| Unknowns | 1 | pytest not installed, so the configured test command fails |
+++| Test impact | 1 | First tests in the repo, no test setup yet |
+++| Cross-repo impact | 0 | None |
+++
+++Result: S (total 2). Small stdlib-only script, implemented in the main session.
+++
+++## Approach
+++
+++`check_modules.py` (repo root, stdlib only, Python 3.9 compatible):
+++- `list_installed()` returns a sorted list of `(name, version)` from `importlib.metadata.distributions()`.
+++- `check_modules(names)` returns `{name: version_or_None}`. A module counts as installed when `importlib.util.find_spec(name)` finds it. The version is best effort via `importlib.metadata.version`, shown as "unknown version" when the import name differs from the distribution name.
+++- `main(argv)` prints the report and returns the exit code (0, or 1 if any requested module is missing). `if __name__ == "__main__": sys.exit(main())`.
+++
+++Tests use stdlib `unittest` in `tests/test_check_modules.py`, because pytest is not installed locally. unittest tests also run under pytest, so the configured test command keeps working once pytest is installed.
+++
+++Rejected: parsing `pip list` output (slower, needs pip, fragile); `pkg_resources` (deprecated).
+++
+++Commits (step 8):
+++- Commit A: SDLC setup files you named explicitly: `.sdlc/config.yaml`, `.sdlc/templates/`, the `CLAUDE.md` block. `.gitignore` and the `docs/` `.gitkeep` files go with it only if you confirm at G3.
+++- Commit B: `check_modules.py` and its tests (plus the run folder only if you want it tracked).
+++
+++## Tasks
+++
+++| ID | Task | Agent | Files | Depends on | Acceptance |
+++|---|---|---|---|---|---|
+++| T1 | Implement listing, checking and CLI (R1-R4) | implementer | `check_modules.py` | none | `python3 check_modules.py` lists distributions with versions, sorted; named modules reported installed or missing; exit 1 if any missing, else 0; functions importable |
+++| T2 | Unit tests with stdlib unittest (R2-R4) | test-writer | `tests/test_check_modules.py` | T1 | Covers: sorted listing, installed name found (e.g. `sys`, `json`), missing name reported missing, exit code 0 and 1 from `main` |
+++| T3 | Commit the SDLC setup files (R5) | main session | `.sdlc/config.yaml`, `.sdlc/templates/`, `CLAUDE.md` | none | Separate commit containing only those files (plus any extras confirmed at G3) |
+++
+++## Risks and open questions
+++
+++- Import name vs distribution name differ (`yaml` vs `PyYAML`); handled by checking the import name, version best effort.
+++- `python3 -m pytest -q` (configured test command) fails here because pytest is missing. Step 6 will run `python3 -m unittest discover -s tests -q` instead; the config is not changed unless you ask.
+++- Q2 from requirements: whether `.gitignore` and `docs/**/.gitkeep` join the setup commit; asked at G3.
+++
+++## Requirement coverage
+++
+++R1-R4 -> T1, T2. R5 -> T3. All acceptance criteria map to T1-T3.
+++
+++## Revisions
+++
++diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/request.md b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/request.md
++new file mode 100644
++index 0000000..6d3a639
++--- /dev/null
+++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/request.md
++@@ -0,0 +1 @@
+++Create a simple script that checks which python modules are installed locally. Commit .sdlc/config.yaml, .sdlc/templates/ and the CLAUDE.md block.
++diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/requirements.md b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/requirements.md
++new file mode 100644
++index 0000000..02b9491
++--- /dev/null
+++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/requirements.md
++@@ -0,0 +1,36 @@
+++# Requirements: (no ticket) Script to list installed Python modules
+++
+++Source: Free-text request: "Create a simple script that checks which python modules are installed locally. Commit .sdlc/config.yaml, .sdlc/templates/ and the CLAUDE.md block."
+++
+++## Problem statement
+++
+++The project has no code yet. The user wants a small script that reports which Python modules are installed in the local environment. Separately, the SDLC setup files created by /sdlc:init must be committed.
+++
+++## Functional requirements
+++
+++- R1: A single script `check_modules.py` at the repo root, standard library only, runnable as `python3 check_modules.py`.
+++- R2: With no arguments, it prints every installed distribution with its version, sorted by name (uses `importlib.metadata`).
+++- R3: With one or more module names as arguments, it reports for each whether it is installed (and its version), and exits 1 if any is missing, otherwise 0.
+++- R4: The logic lives in importable functions (for unit tests); the CLI is a thin `main()` behind `if __name__ == "__main__"`.
+++- R5: Commit `.sdlc/config.yaml`, `.sdlc/templates/` and the managed block in `CLAUDE.md` (the user named these explicitly). The commit must not include unrelated files.
+++
+++## Non-functional requirements
+++
+++- Works on Python 3.9+ (the local interpreter is 3.9.6), no third-party dependencies.
+++
+++## Out of scope
+++
+++- Installing or upgrading modules; checking virtual environments other than the running interpreter; packaging.
+++
+++## Open questions
+++
+++- Q1: Should the script list all modules or check named ones? Blocking: no. Assumption: both (R2 and R3).
+++- Q2: The request names the config files to commit, but the commit step normally stages only the run's own files. Blocking: no. Assumption: one extra commit for the SDLC setup files (`.sdlc/`, `CLAUDE.md`; `.gitignore` and `docs/.gitkeep` files are referenced by that setup, so they are proposed at G3 for the user to confirm), separate from the script commit.
+++
+++## Acceptance criteria
+++
+++- [ ] `python3 check_modules.py` lists installed distributions with versions, sorted.
+++- [ ] `python3 check_modules.py pytest nonexistent_pkg_xyz` reports installed/missing per name and exits 1 when any is missing.
+++- [ ] `python3 check_modules.py <installed-only names>` exits 0.
+++- [ ] Unit tests cover list, found, missing and exit-code behaviour.
+++- [ ] The SDLC setup files are committed, with no unrelated files.
++diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/research.md b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/research.md
++new file mode 100644
++index 0000000..6200ffe
++--- /dev/null
+++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/research.md
++@@ -0,0 +1,18 @@
+++# Research
+++
+++## Sources consulted
+++- Repo tree (`git ls-files`): only `.gitignore`, `LICENSE`, `README.md` ("Repo for my tests."). No existing code, tests or conventions.
+++- Local interpreter: Python 3.9.6 (Command Line Tools), `importlib.metadata` available, 12 distributions visible.
+++- Config `.sdlc/config.yaml`: Python preset; test command `python3 -m pytest -q`; docs read/write limited to `docs/**`; no Confluence, no Jira.
+++
+++## Findings
+++- `importlib.metadata` (stdlib, 3.8+) covers listing distributions and versions on 3.9.
+++- Distribution names differ from import names (e.g. `PyYAML` vs `yaml`). For R3, check via `importlib.util.find_spec` (import name) and get version via `importlib.metadata.version` as best effort.
+++
+++## Constraints
+++- Python 3.9: no `match`, no `X | Y` type unions at runtime, no `importlib.metadata.packages_distributions` (3.10+).
+++- pytest is NOT installed locally, so `python3 -m pytest -q` fails here. Tests should use stdlib `unittest` (runs under pytest too), or the user must install pytest.
+++
+++## Unknowns
+++- Whether the user wants the config `test` command switched to `unittest` if pytest stays uninstalled. Not blocking.
+++- No Confluence or Jira sources were applicable (none configured).
++diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/state.json b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/state.json
++new file mode 100644
++index 0000000..8359fb4
++--- /dev/null
+++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/state.json
++@@ -0,0 +1,87 @@
+++{
+++  "state_version": 1,
+++  "ticket": null,
+++  "title": "Script to list installed Python modules",
+++  "slug": "script-to-list-installed-python-modules",
+++  "source": "Create a simple script that checks which python modules are installed locally. Commit .sdlc/config.yaml, .sdlc/templates/ and the CLAUDE.md block.",
+++  "created": "2026-11-30T19:15:39.564841+02:00",
+++  "updated": "2026-11-30T19:23:13.639585+02:00",
+++  "range": [
+++    1,
+++    13
+++  ],
+++  "branch": "feat/RUN-20261130-1915-script-to-list-installed-python-modules",
+++  "size": "S",
+++  "plan_revision": 1,
+++  "steps": {
+++    "1": {
+++      "status": "done",
+++      "started": "2026-11-30T19:15:46.650392+02:00",
+++      "finished": "2026-11-30T19:15:56.480758+02:00"
+++    },
+++    "2": {
+++      "status": "done",
+++      "started": "2026-11-30T19:16:08.982806+02:00",
+++      "finished": "2026-11-30T19:16:15.843196+02:00"
+++    },
+++    "3": {
+++      "status": "done",
+++      "started": "2026-11-30T19:16:26.544998+02:00",
+++      "finished": "2026-11-30T19:16:26.746554+02:00"
+++    },
+++    "4": {
+++      "status": "done",
+++      "started": "2026-11-30T19:16:41.962257+02:00",
+++      "finished": "2026-11-30T19:16:53.736389+02:00"
+++    },
+++    "5": {
+++      "status": "done",
+++      "started": "2026-11-30T19:17:21.237054+02:00",
+++      "finished": "2026-11-30T19:17:58.354488+02:00"
+++    },
+++    "6": {
+++      "status": "done",
+++      "started": "2026-11-30T19:18:02.297241+02:00",
+++      "finished": "2026-11-30T19:23:00.002204+02:00"
+++    },
+++    "7": {
+++      "status": "running",
+++      "started": "2026-11-30T19:23:13.639574+02:00"
+++    },
+++    "8": {
+++      "status": "pending"
+++    },
+++    "9": {
+++      "status": "pending"
+++    },
+++    "10": {
+++      "status": "pending"
+++    },
+++    "11": {
+++      "status": "pending"
+++    },
+++    "12": {
+++      "status": "pending"
+++    },
+++    "13": {
+++      "status": "pending"
+++    }
+++  },
+++  "gates": {
+++    "G1": {
+++      "history": [
+++        {
+++          "decision": "approve",
+++          "at": "2026-11-30T19:17:17.906040+02:00"
+++        }
+++      ],
+++      "decision": "approve",
+++      "at": "2026-11-30T19:17:17.906040+02:00"
+++    }
+++  },
+++  "commits": [],
+++  "verify_attempts": 2,
+++  "deploy_run_id": null,
+++  "pr_url": null,
+++  "stopped": false
+++}
++diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/verify.md b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/verify.md
++new file mode 100644
++index 0000000..a352504
++--- /dev/null
+++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/verify.md
++@@ -0,0 +1,25 @@
+++# Verification
+++
+++## Attempt 1 (2026-11-30 19:18): FAIL
+++
+++| Check | Result | Time | Command |
+++|---|---|---|---|
+++| build | pass | 0.1s | `python3 -m compileall -q .` |
+++| test | fail (failure) | 0.0s | `python3 -m pytest -q` |
+++| lint | skipped | -s | `-` |
+++
+++### test: failure
+++
+++```text
+++/Library/Developer/CommandLineTools/usr/bin/python3: No module named pytest
+++```
+++
+++## Attempt 2 (2026-11-30 19:22): PASS
+++
+++| Check | Result | Time | Command |
+++|---|---|---|---|
+++| build | pass | 0.1s | `python3 -m compileall -q .` |
+++| test | pass | 0.2s | `python3 -m pytest -q` |
+++| lint | skipped | -s | `-` |
+++
+++- Attempt 1 failed: pytest not installed (environment). Attempt 2 passed after the user chose to install pytest (pip --user). No code changes.
++diff --git a/tests/test_check_modules.py b/tests/test_check_modules.py
++new file mode 100644
++index 0000000..a7413af
++--- /dev/null
+++++ b/tests/test_check_modules.py
++@@ -0,0 +1,60 @@
+++import contextlib
+++import io
+++import os
+++import sys
+++import unittest
+++
+++sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+++
+++import check_modules  # noqa: E402
+++
+++MISSING = "no_such_module_xyz_12345"
+++
+++
+++def run_main(argv):
+++    out = io.StringIO()
+++    with contextlib.redirect_stdout(out):
+++        code = check_modules.main(argv)
+++    return code, out.getvalue()
+++
+++
+++class ListInstalledTest(unittest.TestCase):
+++    def test_sorted_by_name_case_insensitive(self):
+++        names = [name.lower() for name, _ in check_modules.list_installed()]
+++        self.assertEqual(names, sorted(names))
+++
+++    def test_entries_have_name_and_version(self):
+++        for name, version in check_modules.list_installed():
+++            self.assertTrue(name)
+++            self.assertTrue(version)
+++
+++
+++class CheckModulesTest(unittest.TestCase):
+++    def test_installed_module_is_found(self):
+++        result = check_modules.check_modules(["json"])
+++        self.assertIsNotNone(result["json"])
+++
+++    def test_missing_module_is_none(self):
+++        self.assertIsNone(check_modules.check_modules([MISSING])[MISSING])
+++
+++
+++class MainTest(unittest.TestCase):
+++    def test_no_args_lists_and_exits_zero(self):
+++        code, out = run_main([])
+++        self.assertEqual(code, 0)
+++        self.assertEqual(len(out.splitlines()), len(check_modules.list_installed()))
+++
+++    def test_all_installed_exits_zero(self):
+++        code, out = run_main(["json", "sys"])
+++        self.assertEqual(code, 0)
+++        self.assertNotIn("MISSING", out)
+++
+++    def test_any_missing_exits_one(self):
+++        code, out = run_main(["json", MISSING])
+++        self.assertEqual(code, 1)
+++        self.assertIn("%s: MISSING" % MISSING, out)
+++        self.assertIn("json: installed", out)
+++
+++
+++if __name__ == "__main__":
+++    unittest.main()
+diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/review.md b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/review.md
+new file mode 100644
+index 0000000..1503ab7
+--- /dev/null
++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/review.md
+@@ -0,0 +1,98 @@
++# Review: Review: Script to list installed Python modules
++
++Scope: working tree vs 8a5691e, 2 code files (check_modules.py, tests/test_check_modules.py) · Languages: python · Build and lint: build pass, tests pass (attempt 2), lint not configured
++
++## Summary
++
++Small stdlib script that works as specified. Findings are mostly about test strength and edge-case semantics of import names vs distribution names.
++
++## Findings
++
++### F1 [severity: minor] Version reporting and the 'unknown version' branch are untested
++
++- Location: `tests/test_check_modules.py:33`
++- Lens: tests
++- Evidence: test_installed_module_is_found only asserts the value is not None; the PackageNotFoundError branch (check_modules.py:37-40) and real version output are never asserted. R3 requires reporting the version.
++- Suggested fix: Patch importlib.metadata.version to return a fixed value and to raise PackageNotFoundError; assert the results and that main() prints 'json: installed (<version>)'.
++- Verification: downgraded
++- Decision: fix
++
++### F2 [severity: minor] list_installed tests depend on the real environment
++
++- Location: `tests/test_check_modules.py:22`
++- Lens: tests
++- Evidence: Tests read real distributions; an empty list passes vacuously; dedup and skipping of entries with no Name (check_modules.py:15-19) are untested; main([]) output format not checked.
++- Suggested fix: Patch importlib.metadata.distributions with fakes (mixed case, a duplicate, Name=None); assert the exact list and main([]) output.
++- Verification: downgraded
++- Decision: fix
++
++### F3 [severity: minor] Shadowed duplicate distributions overwrite the active one
++
++- Location: `check_modules.py:20`
++- Lens: correctness
++- Evidence: found[name]=dist.version runs unconditionally, so a later shadowed copy replaces the version of the copy Python would import; names are not normalized.
++- Suggested fix: Keep the first occurrence: 'if name and name not in found'.
++- Verification: confirmed
++- Decision: fix
++
++### F4 [severity: minor] Named-argument check mixes import names and distribution names
++
++- Location: `check_modules.py:35`
++- Lens: correctness
++- Evidence: find_spec takes an import name, metadata.version a distribution name. 'pytest-cov' is reported MISSING though listed; 'yaml' shows 'unknown version'. Non-listed exceptions from a parent package import propagate as a traceback.
++- Suggested fix: Document that arguments are import names; optionally fall back to a distribution lookup; catch Exception in _find_spec.
++- Verification: confirmed
++- Decision: fix
++
++### F6 [severity: nit] No test of the real CLI entry point or exit code
++
++- Location: `tests/test_check_modules.py:14`
++- Lens: tests
++- Evidence: Only main(argv) with explicit lists is called; the sys.argv branch and __main__ wiring are never run.
++- Suggested fix: Add subprocess tests asserting returncode 1 for a missing name and 0 for 'json'.
++- Verification: downgraded
++- Decision: fix
++
++### F7 [severity: nit] Edge cases of _find_spec error handling are untested
++
++- Location: `tests/test_check_modules.py:37`
++- Lens: tests
++- Evidence: Inputs such as '' (ValueError) and 'no_such_pkg.sub' are not exercised.
++- Suggested fix: Add cases asserting check_modules(['', 'no_such_pkg.sub']) returns None for both.
++- Verification: downgraded (Handling works; coverage gap only ('' returns None, no ValueError).)
++- Decision: fix
++
++### F8 [severity: nit] Public function main() has no docstring
++
++- Location: `check_modules.py:45`
++- Lens: style
++- Evidence: list_installed and check_modules have docstrings; main does not, despite non-obvious behaviour (argv fallback, return value is exit code).
++- Suggested fix: Add a docstring.
++- Verification: downgraded
++- Decision: fix
++
++### F9 [severity: nit] Exit-0 test does not check per-name output
++
++- Location: `tests/test_check_modules.py:47`
++- Lens: tests
++- Evidence: test_all_installed_exits_zero checks only the exit code and absence of MISSING; a main() that printed nothing would pass.
++- Suggested fix: Assert 'json: installed' and 'sys: installed' appear.
++- Verification: confirmed
++- Decision: fix
++
++## Dropped by the adversarial pass
++
++- F5 `check_modules.py:26` Dotted module names make find_spec import and run parent packages: Names come from the user running the script; no trust boundary.
++
++## Decisions (G2)
++
++| Finding | Decision | Ticket / note |
++|---|---|---|
++| F1 | fix |  |
++| F2 | fix |  |
++| F3 | fix |  |
++| F4 | fix |  |
++| F6 | fix |  |
++| F7 | fix |  |
++| F8 | fix |  |
++| F9 | fix |  |
+diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/state.json b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/state.json
+new file mode 100644
+index 0000000..208b614
+--- /dev/null
++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/state.json
+@@ -0,0 +1,99 @@
++{
++  "state_version": 1,
++  "ticket": null,
++  "title": "Script to list installed Python modules",
++  "slug": "script-to-list-installed-python-modules",
++  "source": "Create a simple script that checks which python modules are installed locally. Commit .sdlc/config.yaml, .sdlc/templates/ and the CLAUDE.md block.",
++  "created": "2026-11-30T19:15:39.564841+02:00",
++  "updated": "2026-11-30T19:30:53.979567+02:00",
++  "range": [
++    1,
++    13
++  ],
++  "branch": "feat/RUN-20261130-1915-script-to-list-installed-python-modules",
++  "size": "S",
++  "plan_revision": 1,
++  "steps": {
++    "1": {
++      "status": "done",
++      "started": "2026-11-30T19:15:46.650392+02:00",
++      "finished": "2026-11-30T19:15:56.480758+02:00"
++    },
++    "2": {
++      "status": "done",
++      "started": "2026-11-30T19:16:08.982806+02:00",
++      "finished": "2026-11-30T19:16:15.843196+02:00"
++    },
++    "3": {
++      "status": "done",
++      "started": "2026-11-30T19:16:26.544998+02:00",
++      "finished": "2026-11-30T19:16:26.746554+02:00"
++    },
++    "4": {
++      "status": "done",
++      "started": "2026-11-30T19:16:41.962257+02:00",
++      "finished": "2026-11-30T19:16:53.736389+02:00"
++    },
++    "5": {
++      "status": "done",
++      "started": "2026-11-30T19:17:21.237054+02:00",
++      "finished": "2026-11-30T19:17:58.354488+02:00"
++    },
++    "6": {
++      "status": "done",
++      "started": "2026-11-30T19:18:02.297241+02:00",
++      "finished": "2026-11-30T19:30:35.900450+02:00"
++    },
++    "7": {
++      "status": "done",
++      "started": "2026-11-30T19:23:13.639574+02:00",
++      "finished": "2026-11-30T19:24:27.002054+02:00"
++    },
++    "8": {
++      "status": "running",
++      "started": "2026-11-30T19:30:53.979555+02:00"
++    },
++    "9": {
++      "status": "pending"
++    },
++    "10": {
++      "status": "pending"
++    },
++    "11": {
++      "status": "pending"
++    },
++    "12": {
++      "status": "pending"
++    },
++    "13": {
++      "status": "pending"
++    }
++  },
++  "gates": {
++    "G1": {
++      "history": [
++        {
++          "decision": "approve",
++          "at": "2026-11-30T19:17:17.906040+02:00"
++        }
++      ],
++      "decision": "approve",
++      "at": "2026-11-30T19:17:17.906040+02:00"
++    },
++    "G2": {
++      "history": [
++        {
++          "decision": "done",
++          "at": "2026-11-30T19:30:50.281137+02:00"
++        }
++      ],
++      "decision": "done",
++      "at": "2026-11-30T19:30:50.281137+02:00"
++    }
++  },
++  "commits": [],
++  "verify_attempts": 1,
++  "deploy_run_id": null,
++  "pr_url": null,
++  "stopped": false
++}
+diff --git a/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/verify.md b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/verify.md
+new file mode 100644
+index 0000000..a36beb4
+--- /dev/null
++++ b/docs/plans/RUN-20261130-1915-script-to-list-installed-python-modules/verify.md
+@@ -0,0 +1,33 @@
++# Verification
++
++## Attempt 1 (2026-11-30 19:18): FAIL
++
++| Check | Result | Time | Command |
++|---|---|---|---|
++| build | pass | 0.1s | `python3 -m compileall -q .` |
++| test | fail (failure) | 0.0s | `python3 -m pytest -q` |
++| lint | skipped | -s | `-` |
++
++### test: failure
++
++```text
++/Library/Developer/CommandLineTools/usr/bin/python3: No module named pytest
++```
++
++## Attempt 2 (2026-11-30 19:22): PASS
++
++| Check | Result | Time | Command |
++|---|---|---|---|
++| build | pass | 0.1s | `python3 -m compileall -q .` |
++| test | pass | 0.2s | `python3 -m pytest -q` |
++| lint | skipped | -s | `-` |
++
++- Attempt 1 failed: pytest not installed (environment). Attempt 2 passed after the user chose to install pytest (pip --user). No code changes.
++## Attempt 1 (2026-11-30 19:30): PASS
++
++| Check | Result | Time | Command |
++|---|---|---|---|
++| build | pass | 0.1s | `python3 -m compileall -q .` |
++| test | pass | 0.3s | `python3 -m pytest -q` |
++| lint | skipped | -s | `-` |
++
+diff --git a/tests/test_check_modules.py b/tests/test_check_modules.py
+new file mode 100644
+index 0000000..aa9f1fc
+--- /dev/null
++++ b/tests/test_check_modules.py
+@@ -0,0 +1,130 @@
++import contextlib
++import importlib.metadata
++import io
++import os
++import subprocess
++import sys
++import unittest
++from unittest import mock
++
++ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
++sys.path.insert(0, ROOT)
++
++import check_modules  # noqa: E402
++
++SCRIPT = os.path.join(ROOT, "check_modules.py")
++MISSING = "no_such_module_xyz_12345"
++
++
++class FakeDist:
++    def __init__(self, name, version):
++        self.metadata = {"Name": name}
++        self.version = version
++
++
++def run_main(argv):
++    out = io.StringIO()
++    with contextlib.redirect_stdout(out):
++        code = check_modules.main(argv)
++    return code, out.getvalue()
++
++
++class ListInstalledTest(unittest.TestCase):
++    def fake(self, dists):
++        return mock.patch("importlib.metadata.distributions", return_value=dists)
++
++    def test_sorted_case_insensitive_deduped_and_skips_nameless(self):
++        dists = [
++            FakeDist("Zeta", "3"),
++            FakeDist("alpha", "1.0"),
++            FakeDist("Beta", "2"),
++            FakeDist(None, "9"),
++            FakeDist("alpha", "0.5"),  # shadowed copy, first one wins
++        ]
++        with self.fake(dists):
++            self.assertEqual(
++                check_modules.list_installed(),
++                [("alpha", "1.0"), ("Beta", "2"), ("Zeta", "3")],
++            )
++
++    def test_main_without_args_prints_name_and_version_in_order(self):
++        with self.fake([FakeDist("b", "2"), FakeDist("a", "1.0")]):
++            code, out = run_main([])
++        self.assertEqual(code, 0)
++        self.assertEqual(out.splitlines(), ["a 1.0", "b 2"])
++
++    def test_real_environment_is_sorted(self):
++        names = [name.lower() for name, _ in check_modules.list_installed()]
++        self.assertEqual(names, sorted(names))
++
++
++class CheckModulesTest(unittest.TestCase):
++    def test_version_is_reported(self):
++        with mock.patch("importlib.metadata.version", return_value="1.2.3"):
++            self.assertEqual(check_modules.check_modules(["json"])["json"], "1.2.3")
++
++    def test_importable_without_distribution_is_unknown_version(self):
++        with mock.patch(
++            "importlib.metadata.version",
++            side_effect=importlib.metadata.PackageNotFoundError("json"),
++        ):
++            self.assertEqual(
++                check_modules.check_modules(["json"])["json"], "unknown version"
++            )
++
++    def test_missing_module_is_none(self):
++        self.assertIsNone(check_modules.check_modules([MISSING])[MISSING])
++
++    def test_edge_case_names_are_none_without_raising(self):
++        result = check_modules.check_modules(["", MISSING + ".sub"])
++        self.assertIsNone(result[""])
++        self.assertIsNone(result[MISSING + ".sub"])
++
++    def test_unexpected_error_from_find_spec_counts_as_missing(self):
++        with mock.patch("importlib.util.find_spec", side_effect=RuntimeError("boom")):
++            self.assertIsNone(check_modules.check_modules(["whatever"])["whatever"])
++
++
++class MainTest(unittest.TestCase):
++    def test_all_installed_exits_zero_with_a_line_per_name(self):
++        code, out = run_main(["json", "sys"])
++        self.assertEqual(code, 0)
++        self.assertNotIn("MISSING", out)
++        self.assertIn("json: installed", out)
++        self.assertIn("sys: installed", out)
++
++    def test_any_missing_exits_one(self):
++        code, out = run_main(["json", MISSING])
++        self.assertEqual(code, 1)
++        self.assertIn("%s: MISSING" % MISSING, out)
++        self.assertIn("json: installed", out)
++
++    def test_main_prints_version_line(self):
++        with mock.patch("importlib.metadata.version", return_value="4.5"):
++            code, out = run_main(["json"])
++        self.assertEqual(code, 0)
++        self.assertIn("json: installed (4.5)", out)
++
++
++class CliTest(unittest.TestCase):
++    def run_cli(self, *args):
++        return subprocess.run(
++            [sys.executable, SCRIPT] + list(args),
++            stdout=subprocess.PIPE,
++            stderr=subprocess.PIPE,
++            universal_newlines=True,
++        )
++
++    def test_missing_name_exits_one(self):
++        proc = self.run_cli("json", MISSING)
++        self.assertEqual(proc.returncode, 1)
++        self.assertIn("%s: MISSING" % MISSING, proc.stdout)
++
++    def test_installed_name_exits_zero(self):
++        proc = self.run_cli("json")
++        self.assertEqual(proc.returncode, 0)
++        self.assertIn("json: installed", proc.stdout)
++
++
++if __name__ == "__main__":
++    unittest.main()

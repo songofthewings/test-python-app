@@ -1,0 +1,6 @@
+feat: add script to list installed Python modules
+
+check_modules.py lists installed distributions with versions, or with
+module names as arguments reports each as installed or missing and
+exits 1 if any is missing. Standard library only, Python 3.9+.
+Unit tests use unittest and run under pytest too.

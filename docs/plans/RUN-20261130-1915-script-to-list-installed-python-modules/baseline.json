@@ -1,0 +1,10 @@
+{
+  "head": "8a5691ee9a09a003c8cca6586b85fcc93f3faefa",
+  "branch": "feat/RUN-20261130-1915-script-to-list-installed-python-modules",
+  "preexisting_changes": [
+    " M .gitignore",
+    "?? .sdlc/",
+    "?? CLAUDE.md",
+    "?? docs/"
+  ]
+}

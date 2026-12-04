@@ -1,0 +1,112 @@
+{
+  "title": "Review: Script to list installed Python modules",
+  "scope": "working tree vs 8a5691e, 2 code files (check_modules.py, tests/test_check_modules.py)",
+  "languages": [
+    "python"
+  ],
+  "tool_results": "build pass, tests pass (attempt 2), lint not configured",
+  "summary": "Small stdlib script that works as specified. Findings are mostly about test strength and edge-case semantics of import names vs distribution names.",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "minor",
+      "title": "Version reporting and the 'unknown version' branch are untested",
+      "location": "tests/test_check_modules.py:33",
+      "lens": "tests",
+      "evidence": "test_installed_module_is_found only asserts the value is not None; the PackageNotFoundError branch (check_modules.py:37-40) and real version output are never asserted. R3 requires reporting the version.",
+      "fix": "Patch importlib.metadata.version to return a fixed value and to raise PackageNotFoundError; assert the results and that main() prints 'json: installed (<version>)'.",
+      "verification": "downgraded",
+      "decision": "fix"
+    },
+    {
+      "id": "F2",
+      "severity": "minor",
+      "title": "list_installed tests depend on the real environment",
+      "location": "tests/test_check_modules.py:22",
+      "lens": "tests",
+      "evidence": "Tests read real distributions; an empty list passes vacuously; dedup and skipping of entries with no Name (check_modules.py:15-19) are untested; main([]) output format not checked.",
+      "fix": "Patch importlib.metadata.distributions with fakes (mixed case, a duplicate, Name=None); assert the exact list and main([]) output.",
+      "verification": "downgraded",
+      "decision": "fix"
+    },
+    {
+      "id": "F3",
+      "severity": "minor",
+      "title": "Shadowed duplicate distributions overwrite the active one",
+      "location": "check_modules.py:20",
+      "lens": "correctness",
+      "evidence": "found[name]=dist.version runs unconditionally, so a later shadowed copy replaces the version of the copy Python would import; names are not normalized.",
+      "fix": "Keep the first occurrence: 'if name and name not in found'.",
+      "verification": "confirmed",
+      "decision": "fix"
+    },
+    {
+      "id": "F4",
+      "severity": "minor",
+      "title": "Named-argument check mixes import names and distribution names",
+      "location": "check_modules.py:35",
+      "lens": "correctness",
+      "evidence": "find_spec takes an import name, metadata.version a distribution name. 'pytest-cov' is reported MISSING though listed; 'yaml' shows 'unknown version'. Non-listed exceptions from a parent package import propagate as a traceback.",
+      "fix": "Document that arguments are import names; optionally fall back to a distribution lookup; catch Exception in _find_spec.",
+      "verification": "confirmed",
+      "decision": "fix"
+    },
+    {
+      "id": "F5",
+      "severity": "minor",
+      "title": "Dotted module names make find_spec import and run parent packages",
+      "location": "check_modules.py:26",
+      "lens": "security",
+      "evidence": "find_spec on a dotted name imports the parent package and runs its top-level code; sys.path[0] is the script directory.",
+      "fix": "Reject names containing '.', or document it; optionally add a test.",
+      "verification": "dropped",
+      "decision": "pending",
+      "verify_note": "Names come from the user running the script; no trust boundary."
+    },
+    {
+      "id": "F6",
+      "severity": "nit",
+      "title": "No test of the real CLI entry point or exit code",
+      "location": "tests/test_check_modules.py:14",
+      "lens": "tests",
+      "evidence": "Only main(argv) with explicit lists is called; the sys.argv branch and __main__ wiring are never run.",
+      "fix": "Add subprocess tests asserting returncode 1 for a missing name and 0 for 'json'.",
+      "verification": "downgraded",
+      "decision": "fix"
+    },
+    {
+      "id": "F7",
+      "severity": "nit",
+      "title": "Edge cases of _find_spec error handling are untested",
+      "location": "tests/test_check_modules.py:37",
+      "lens": "tests",
+      "evidence": "Inputs such as '' (ValueError) and 'no_such_pkg.sub' are not exercised.",
+      "fix": "Add cases asserting check_modules(['', 'no_such_pkg.sub']) returns None for both.",
+      "verification": "downgraded",
+      "decision": "fix",
+      "verify_note": "Handling works; coverage gap only ('' returns None, no ValueError)."
+    },
+    {
+      "id": "F8",
+      "severity": "nit",
+      "title": "Public function main() has no docstring",
+      "location": "check_modules.py:45",
+      "lens": "style",
+      "evidence": "list_installed and check_modules have docstrings; main does not, despite non-obvious behaviour (argv fallback, return value is exit code).",
+      "fix": "Add a docstring.",
+      "verification": "downgraded",
+      "decision": "fix"
+    },
+    {
+      "id": "F9",
+      "severity": "nit",
+      "title": "Exit-0 test does not check per-name output",
+      "location": "tests/test_check_modules.py:47",
+      "lens": "tests",
+      "evidence": "test_all_installed_exits_zero checks only the exit code and absence of MISSING; a main() that printed nothing would pass.",
+      "fix": "Assert 'json: installed' and 'sys: installed' appear.",
+      "verification": "confirmed",
+      "decision": "fix"
+    }
+  ]
+}

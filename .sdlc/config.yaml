@@ -41,6 +41,9 @@ autotests:
   read_only: true
 extensions:
   roster: auto
+  triggers: [{ paths: [check_modules.py], agent: "project:output-text-writer", steps: [5, 7] }, { paths: [".sdlc/**"], agent: "project:config-manager", steps: [5, 7] }]
+  step_hooks:
+    after_5: ["project:update-readme"]
 gates:
   mode: strict
   disabled: []

@@ -1,0 +1,71 @@
+{
+  "title": "Review: Clear description in check_modules output",
+  "scope": "uncommitted changes to check_modules.py and tests/test_check_modules.py on top of 2d71efb",
+  "languages": [
+    "python"
+  ],
+  "tool_results": "build pass, tests pass (18), lint not configured",
+  "summary": "The change does what the requirements say: stderr-only descriptions, stdout and exit codes unchanged. The security and style lenses found nothing. Findings are one stderr count inconsistency and gaps in the new tests.",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "minor",
+      "title": "Heading count disagrees with summary when names repeat",
+      "location": "check_modules.py:76",
+      "lens": "correctness",
+      "evidence": "Heading uses len(names) but check_modules() returns a dict, so duplicates collapse; `check_modules.py json json` prints 'Checking 2 module(s)' then '1 installed, 0 missing.' (stderr only; stdout was already deduplicated).",
+      "fix": "Compute results first and use len(results) in the heading; add a duplicate-name test.",
+      "verification": "confirmed",
+      "decision": "fix",
+      "verify_note": "Reproduced with `json json`; stderr only."
+    },
+    {
+      "id": "F2",
+      "severity": "nit",
+      "title": "Missing edge-case tests: duplicates, all missing, unknown-version note exactly once",
+      "location": "tests/test_check_modules.py:131",
+      "lens": "tests",
+      "evidence": "No test for ['json','json'] or all-missing ('0 installed, N missing.'); the unknown-version note is tested present/absent but not that it appears once when several modules are unknown (R6).",
+      "fix": "Add tests for duplicates, all-missing and err.count of the note == 1 with two unknown-version modules.",
+      "verification": "downgraded",
+      "decision": "fix",
+      "verify_note": "Note is emitted by one call so it cannot repeat; duplicate cases matter only if F1 is fixed."
+    },
+    {
+      "id": "F3",
+      "severity": "nit",
+      "title": "CLI stdout-stability test is weak and skips listing mode",
+      "location": "tests/test_check_modules.py:151",
+      "lens": "tests",
+      "evidence": "test_stdout_identical_with_stderr_discarded_via_cli never asserts line 1 and never runs the CLI without arguments, though acceptance criterion 1 is about stdout being unchanged.",
+      "fix": "Assert the full stdout lines; add a no-argument CLI test checking each stdout line matches ^\\S+ \\S+$ and no heading text is on stdout; rename the test.",
+      "verification": "downgraded",
+      "decision": "fix",
+      "verify_note": "No-argument CLI test is a small real gap; test name misleading."
+    },
+    {
+      "id": "F4",
+      "severity": "minor",
+      "title": "Weak negative assertion that the summary is not on stdout",
+      "location": "tests/test_check_modules.py:129",
+      "lens": "tests",
+      "evidence": "assertNotIn('installed,', out) would miss a differently worded summary leaking to stdout.",
+      "fix": "Assert the exact stdout line count and format instead.",
+      "verification": "dropped",
+      "decision": "pending",
+      "verify_note": "Stdout is already asserted exactly in other tests."
+    },
+    {
+      "id": "F5",
+      "severity": "nit",
+      "title": "Interpreter version assertion checks only major.minor",
+      "location": "tests/test_check_modules.py:127",
+      "lens": "tests",
+      "evidence": "The implementation prints major.minor.micro; the test matches any patch version.",
+      "fix": "Assert 'Python %d.%d.%d' % sys.version_info[:3].",
+      "verification": "dropped",
+      "decision": "pending",
+      "verify_note": "Requirement says only 'Python version'; major.minor is deliberate."
+    }
+  ]
+}
